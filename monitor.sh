@@ -6,10 +6,18 @@ set -u
 ESTADO=estado.txt
 touch "$ESTADO"
 
+# Se o Telegram recusar (token trocado, bot fora do grupo), o job termina com
+# erro no fim: o GitHub marca falha e manda e-mail ao dono do repositório.
+FALHA_TELEGRAM=0
 enviar() {
-  curl -s -o /dev/null -m 20 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+  local resp
+  resp=$(curl -s -m 20 "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
     --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-    --data-urlencode "text=$1" || echo "falha ao enviar no Telegram"
+    --data-urlencode "text=$1")
+  if [ "$(echo "$resp" | jq -r '.ok' 2>/dev/null)" != "true" ]; then
+    echo "::error::Telegram recusou a mensagem: $(echo "$resp" | jq -r '.description' 2>/dev/null)"
+    FALHA_TELEGRAM=1
+  fi
 }
 
 hora() { TZ=America/Sao_Paulo date -d "@$1" '+%d/%m %H:%M'; }
@@ -68,3 +76,6 @@ for alvo in crm app; do
     fi
   fi
 done
+
+# Grava o estado mesmo com falha no Telegram (o passo seguinte roda sempre).
+exit $FALHA_TELEGRAM
